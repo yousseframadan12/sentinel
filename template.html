@@ -1,0 +1,135 @@
+<title>Sentinel SAST</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Sans+SC:wght@400;500;700&display=swap">
+<style id="tailwind">
+/*__TAILWIND__*/
+</style>
+<style>
+/* Layout: sticky header with an inverted legal strip, one centered column of hairline-bordered panels.
+   Palette: pure black and white only (greys are tints of those two). Severity is shown by fill, border style and a 4-bar meter, never by hue. */
+:root {
+  --bg: #000000; --surf: #0b0b0b; --surf2: #161616; --line: #333333;
+  --fg: #ffffff; --mut: #a6a6a6; --code: #050505;
+  --f-ui: "IBM Plex Sans", "IBM Plex Sans Arabic", "Noto Sans SC", "Noto Sans JP", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #ffffff; --surf: #ffffff; --surf2: #f0f0f0; --line: #c9c9c9;
+    --fg: #000000; --mut: #595959; --code: #f5f5f5; color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg: #ffffff; --surf: #ffffff; --surf2: #f0f0f0; --line: #c9c9c9;
+  --fg: #000000; --mut: #595959; --code: #f5f5f5; color-scheme: light;
+}
+html[lang="ar"] { --f-ui: "IBM Plex Sans Arabic", "IBM Plex Sans", system-ui, sans-serif; }
+html[lang="ja"] { --f-ui: "IBM Plex Sans", "Noto Sans JP", system-ui, sans-serif; }
+html[lang="zh-Hans"] { --f-ui: "IBM Plex Sans", "Noto Sans SC", system-ui, sans-serif; }
+html[dir="rtl"] * { letter-spacing: 0 !important; }
+
+html, body { min-height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--f-ui); font-size: 15px; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+html[lang="ar"] body { line-height: 1.8; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 30; background: var(--bg); }
+.gutter { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.code { font-family: var(--f-mono); }
+:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+
+@layer components {
+  .app-header { background: var(--bg); }
+  .legal-strip { background: var(--fg); color: var(--bg); }
+  .card { background: var(--surf); border: 1px solid var(--line); border-radius: 8px; }
+  .bd-line { border-color: var(--line); }
+  .bg-surf { background: var(--surf); } .bg-surf2 { background: var(--surf2); }
+  .bg-code { background: var(--code); } .bg-base { background: var(--bg); }
+  .t-mut { color: var(--mut); }
+  .hv-bd:hover { border-color: var(--fg); }
+
+  .btn, .btn-primary { display: inline-flex; align-items: center; gap: .5rem; border-radius: 6px; padding: .5rem 1rem; font-weight: 500; font-size: .9rem; border: 1px solid var(--line); cursor: pointer; transition: border-color .15s, background .15s, color .15s; line-height: 1.3; }
+  .btn { background: transparent; color: var(--fg); border-color: var(--fg); }
+  .btn:hover { background: var(--fg); color: var(--bg); }
+  .btn-primary { background: var(--fg); color: var(--bg); border-color: var(--fg); font-weight: 600; }
+  .btn-primary:hover { background: var(--bg); color: var(--fg); }
+  .btn-ghost { background: transparent; color: var(--mut); border: 0; cursor: pointer; border-radius: 6px; }
+  .btn-ghost:hover { background: var(--surf2); color: var(--fg); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  .btn:disabled:hover { background: transparent; color: var(--fg); }
+  .btn-primary:disabled:hover { background: var(--fg); color: var(--bg); }
+
+  .field { background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: .5rem .75rem; font-size: .9rem; }
+  .field::placeholder { color: var(--mut); }
+  .field:focus { border-color: var(--fg); outline: none; box-shadow: 0 0 0 1px var(--fg); }
+  select.field { cursor: pointer; }
+
+  .tab { color: var(--mut); border: 0; background: transparent; cursor: pointer; border-radius: 6px; transition: color .15s, background .15s; }
+  .tab:hover { color: var(--fg); background: var(--surf2); }
+  .tab-on { color: var(--fg); background: var(--surf2); box-shadow: inset 0 -2px 0 var(--fg); }
+  .seg { display: inline-flex; border: 1px solid var(--fg); border-radius: 6px; overflow: hidden; }
+  .seg button { display: inline-flex; align-items: center; gap: .5rem; padding: .5rem 1rem; font-weight: 500; font-size: .9rem; background: transparent; color: var(--fg); cursor: pointer; }
+  .seg button + button { border-inline-start: 1px solid var(--fg); }
+  .seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+
+  .dropzone { background: var(--surf); border-color: var(--line); }
+  .dropzone-on { border-color: var(--fg); background: var(--surf2); }
+
+  /* severity: fill and border style carry the level, no colour */
+  .sev { border-radius: 4px; border: 1px solid var(--fg); color: var(--fg); }
+  .sev-critical { background: var(--fg); color: var(--bg); }
+  .sev-high { border-width: 2px; }
+  .sev-medium { }
+  .sev-low { border-style: dashed; border-color: var(--mut); color: var(--mut); }
+  .sevcard { text-align: start; background: var(--surf); border: 1px solid var(--line); border-radius: 8px; padding: .75rem; cursor: pointer; transition: border-color .15s; }
+  .sevcard:hover { border-color: var(--fg); }
+  .sevcard.is-on { border-color: var(--fg); box-shadow: 0 0 0 1px var(--fg); background: var(--surf2); }
+
+  /* passive-audit check badges */
+  .st { display: inline-flex; align-items: center; gap: .35rem; border-radius: 4px; padding: .1rem .5rem; font-size: .75rem; font-weight: 600; border: 1px solid var(--fg); }
+  .st-pass { color: var(--fg); }
+  .st-warn { border-style: dashed; }
+  .st-fail { background: var(--fg); color: var(--bg); }
+  .st-error { border-color: var(--line); color: var(--mut); }
+
+  .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom, 0px) + 20px); z-index: 60; background: var(--fg); color: var(--bg); padding: .55rem 1rem; border-radius: 6px; font-size: .875rem; max-width: calc(100vw - 32px); }
+}
+details > summary::-webkit-details-marker { display: none; }
+pre { margin: 0; }
+::-webkit-scrollbar { height: 10px; width: 10px; }
+::-webkit-scrollbar-thumb { background: var(--line); border-radius: 8px; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+<div id="root"></div>
+<noscript>JavaScript is required. Everything runs locally in your browser.</noscript>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/htm@3.1.1/dist/htm.umd.js"></script>
+<script>
+/*__ENGINE__*/
+</script>
+<script>
+/*__NET__*/
+</script>
+<script>
+/*__SAMPLE__*/
+</script>
+<script>
+/*__RULES__*/
+</script>
+<script>
+/*__RULES_NET__*/
+</script>
+<script>
+/*__UI__*/
+</script>
+<script>
+/*__UI2__*/
+</script>
+<script>
+/*__REPORT__*/
+</script>
+<script>
+/*__APP__*/
+</script>
