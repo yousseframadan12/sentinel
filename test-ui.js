@@ -220,6 +220,31 @@ window.htm={bind:function(h){return htm.bind(h);}};
   ok('no horizontal scroll on phone', sw, await page.evaluate(() => document.documentElement.scrollWidth + '>' + window.innerWidth));
   await page.setViewportSize({ width: 1280, height: 900 });
 
+  // many files: no hidden cap
+  await page.getByRole('button', { name: /^Scan/ }).click();
+  await page.getByRole('button', { name: /Code|Local/ }).first().click();
+  await page.getByRole('button', { name: /Clear all/ }).click();
+  const many = []; for (let i = 0; i < 60; i++) many.push({ name: 'f' + i + '.js', mimeType: 'text/javascript', buffer: Buffer.from('el.innerHTML = req.body.x' + i + ';\n') });
+  await page.setInputFiles('#file-input', many);
+  await page.waitForFunction(() => /\(60\)/.test(document.body.innerText), null, { timeout: 8000 }).catch(() => {});
+  ok('60 files accepted (no 24 cap)', /\(60\)/.test(await page.locator('body').innerText()));
+  await page.getByRole('button', { name: /Run audit/ }).click();
+  await page.waitForSelector('#finding-search');
+  // RTL + wide layout: no sideways overflow
+  await page.selectOption('#lang-select', 'ar');
+  for (const w of [1366, 1024, 390]) {
+    await page.setViewportSize({ width: w, height: 800 });
+    const o = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    ok('no overflow ar @' + w, o <= 0, String(o));
+  }
+  await page.setViewportSize({ width: 1366, height: 800 });
+  await page.screenshot({ path: path.join(__dirname, 'shot-find-ar.png') });
+  await page.selectOption('#lang-select', 'en');
+  await page.screenshot({ path: path.join(__dirname, 'shot-find-en.png') });
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.screenshot({ path: path.join(__dirname, 'shot-find-phone.png') });
+  await page.setViewportSize({ width: 1280, height: 900 });
+
   // light theme toggle
   await page.getByRole('button', { name: /Light mode/ }).click();
   ok('theme toggles', (await page.evaluate(() => document.documentElement.getAttribute('data-theme'))) === 'light');

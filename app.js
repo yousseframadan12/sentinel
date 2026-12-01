@@ -41,6 +41,25 @@ const ICONS = {
   xc: '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>'
 };
 
+const REDUCED = (() => { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } })();
+function useCountUp(v, ms) {
+  const [n, setN] = useState(REDUCED ? v : 0);
+  useEffect(() => {
+    if (REDUCED) { setN(v); return undefined; }
+    let raf, t0 = 0;
+    const tick = (ts) => {
+      if (!t0) t0 = ts;
+      const p = Math.min(1, (ts - t0) / (ms || 800));
+      setN(Math.round(v * (1 - Math.pow(1 - p, 3))));
+      if (p < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [v]);
+  return n;
+}
+function Count({ v }) { return html`<span>${useCountUp(v, 700)}</span>`; }
+
 function Icon({ n, size = 18, className = '' }) {
   return html`<svg className=${'shrink-0 ' + className} width=${size} height=${size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML=${{ __html: ICONS[n] }} />`;
 }
@@ -65,16 +84,17 @@ function SevChip({ sev, t }) {
 }
 
 function Gauge({ score, t }) {
+  const shown = useCountUp(score, 1000);
   const grade = t('dash.grade.' + Report.gradeKey(score));
   return html`
     <div className="flex flex-col items-center">
-      <svg viewBox="0 0 140 140" width="176" height="176" role="img" aria-label=${t('dash.score') + ': ' + score + '/100'}>
+      <svg viewBox="0 0 140 140" width="150" height="150" role="img" aria-label=${t('dash.score') + ': ' + score + '/100'}>
         <circle cx="70" cy="70" r="54" fill="none" strokeWidth="10" pathLength="100" strokeDasharray="75 100" strokeLinecap="butt" transform="rotate(135 70 70)" style=${{ stroke: 'var(--line)' }} />
-        ${score > 0 && html`<circle cx="70" cy="70" r="54" fill="none" strokeWidth="10" pathLength="100" strokeDasharray=${(score * 0.75) + ' 100'} strokeLinecap="butt" transform="rotate(135 70 70)" style=${{ stroke: 'var(--fg)', transition: 'stroke-dasharray .6s ease' }} />`}
-        <text x="70" y="76" textAnchor="middle" fontSize="38" fontWeight="600" style=${{ fill: 'var(--fg)', fontVariantNumeric: 'tabular-nums' }}>${score}</text>
+        ${shown > 0 && html`<circle cx="70" cy="70" r="54" fill="none" strokeWidth="10" pathLength="100" strokeDasharray=${(shown * 0.75) + ' 100'} strokeLinecap="butt" transform="rotate(135 70 70)" style=${{ stroke: 'var(--fg)' }} className="gauge-arc" />`}
+        <text x="70" y="76" textAnchor="middle" fontSize="38" fontWeight="600" style=${{ fill: 'var(--fg)', fontVariantNumeric: 'tabular-nums' }}>${shown}</text>
         <text x="70" y="96" textAnchor="middle" fontSize="11" style=${{ fill: 'var(--mut)' }}>/ 100</text>
       </svg>
-      <div className="-mt-3 text-sm font-semibold">${grade}</div>
+      <div className="-mt-2 text-sm font-semibold">${grade}</div>
       <div className="text-xs t-mut">${t('dash.score')}</div>
     </div>`;
 }
@@ -116,49 +136,42 @@ function Preview({ content, ext, line, t }) {
     </div>`;
 }
 
-function FindingCard({ f, open, onToggle, content, lang, t }) {
+function Detail({ f, content, lang, t }) {
   const txt = ruleText(f.ruleId, lang);
   const isNet = f.kind === 'net';
   const ext = Engine.getExt(f.file);
   const desc = txt.desc.split('{e}').join(f.entropy !== undefined ? f.entropy : '');
-  const example = open ? fixExample(f.ruleId, ext) : '';
+  const example = fixExample(f.ruleId, ext);
+  const label = (s) => html`<h4 className="label mb-2">${s}</h4>`;
   return html`
-    <article className="card">
-      <button type="button" onClick=${onToggle} aria-expanded=${open} className="flex w-full items-start gap-3 p-3 text-start sm:p-4">
-        <span className="mt-0.5"><${SevChip} sev=${f.sev} t=${t} /></span>
-        <span className="min-w-0 flex-1">
-          <span className="block font-semibold">${txt.title}</span>
-          <span dir="ltr" className="code mt-0.5 block truncate text-start text-xs t-mut">${isNet ? f.file : f.file + ':' + f.line}</span>
-          <span dir="ltr" className="code mt-1.5 block truncate rounded-md bg-code px-2 py-1 text-start text-[12px]">${f.snippet}</span>
-        </span>
-        <span className="flex shrink-0 flex-col items-end gap-1">
+    <div className="grid min-w-0 gap-5">
+      <header className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <${SevChip} sev=${f.sev} t=${t} />
           ${f.cwe.map((c) => html`<span key=${c} className="code rounded border bd-line px-1.5 text-[11px] t-mut">CWE-${c}</span>`)}
-        </span>
-        <${Icon} n="chevron" size=${18} className=${'mt-1 t-mut transition-transform ' + (open ? 'rotate-180' : '')} />
-      </button>
-      ${open && html`
-        <div className="grid gap-4 border-t bd-line p-3 sm:p-4">
-          <div>
-            <h4 className="mb-1 text-xs font-semibold uppercase tracking-wider t-mut">${t('f.why')}</h4>
-            <p className="text-sm leading-relaxed">${desc}</p>
-          </div>
-          <div>
-            <h4 className="mb-1 text-xs font-semibold uppercase tracking-wider t-mut">${isNet ? t('net.evidence') : t('f.context') + ' · ' + t('f.line', { n: f.line })}</h4>
-            ${isNet
-              ? html`<pre dir="ltr" className="code overflow-x-auto rounded-md border bd-line bg-code p-3 text-left text-[12.5px] leading-6">${f.snippet}</pre>`
-              : html`<${Preview} content=${content} ext=${ext} line=${f.line} t=${t} />`}
-          </div>
-          <div>
-            <h4 className="mb-1 text-xs font-semibold uppercase tracking-wider t-mut">${t('f.fix')}</h4>
-            <p className="text-sm leading-relaxed">${txt.fix}</p>
-          </div>
-          ${example && html`
-            <div>
-              <h4 className="mb-1 text-xs font-semibold uppercase tracking-wider t-mut">${t('f.example')}</h4>
-              <${CodeBlock} code=${example} t=${t} />
-            </div>`}
-        </div>`}
-    </article>`;
+          <span dir="ltr" className="code text-[11px] t-mut">${f.ruleId}</span>
+        </div>
+        <h3 className="mt-2 text-xl font-semibold leading-snug">${txt.title}</h3>
+        <p dir="ltr" className="code mt-1 break-all text-start text-xs t-mut">${isNet ? f.file : f.file + ':' + f.line}</p>
+      </header>
+      <section className="min-w-0">
+        ${label(isNet ? t('net.evidence') : t('f.context') + ' · ' + t('f.line', { n: f.line }))}
+        ${isNet
+          ? html`<pre dir="ltr" className="code overflow-x-auto rounded-md border bd-line bg-code p-3 text-left text-[12.5px] leading-6">${f.snippet}</pre>`
+          : html`<${Preview} content=${content} ext=${ext} line=${f.line} t=${t} />`}
+      </section>
+      <section>
+        ${label(t('f.why'))}
+        <p className="text-sm leading-relaxed">${desc}</p>
+      </section>
+      <section className="fixbox">
+        <div className="fixbox-h"><${Icon} n="checkc" size=${16} />${t('f.fix')}</div>
+        <div className="grid min-w-0 gap-3 p-3 sm:p-4">
+          <p className="text-sm leading-relaxed">${txt.fix}</p>
+          ${example && html`<div className="min-w-0">${label(t('f.example'))}<${CodeBlock} code=${example} t=${t} /></div>`}
+        </div>
+      </section>
+    </div>`;
 }
 
 function StatusBadge({ s, t }) {
@@ -219,42 +232,41 @@ function Findings({ t, lang, result, filesByName, exportReport }) {
   }, [result, sevF, fileF, q, lang]);
 
   const st = result.stats;
-  const tile = (label, value) => html`
-    <div className="rounded-md border bd-line px-3 py-2">
-      <div className="text-lg font-semibold tabular-nums">${value}</div>
-      <div className="text-xs t-mut">${label}</div>
-    </div>`;
+  const selected = filtered.find((f) => f.id === openId) || null;
+  const contentOf = (f) => (filesByName.get(f.file) || { content: f.snippet }).content;
+  const stat = (label, value) => html`<span className="whitespace-nowrap"><b className="tabular-nums">${value}</b> <span className="t-mut">${label}</span></span>`;
 
   return html`
-    <div className="grid gap-5">
+    <div className="stack">
       ${result.net && html`<${NetSummary} net=${result.net} t=${t} />`}
-      <section className="grid gap-4 lg:grid-cols-[auto_1fr]">
-        <div className="card flex items-center justify-center p-4"><${Gauge} score=${st.score} t=${t} /></div>
-        <div className="grid min-w-0 gap-3">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+
+      <section className="card split-gauge p-4 lg:p-5">
+        <div className="flex justify-center"><${Gauge} score=${st.score} t=${t} /></div>
+        <div className="grid min-w-0 gap-4">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             ${SEVS.map((s) => html`
               <button key=${s} type="button" onClick=${() => { setSevF(sevF === s ? null : s); setLimit(40); }} aria-pressed=${sevF === s}
                 className=${'sevcard' + (sevF === s ? ' is-on' : '')}>
                 <div className="flex items-center gap-2 text-sm t-mut"><${SevMeter} sev=${s} />${t('sev.' + s)}</div>
-                <div className="mt-1 text-3xl font-semibold tabular-nums" style=${{ opacity: st.counts[s] ? 1 : 0.4 }}>${st.counts[s]}</div>
+                <div className="mt-1 text-3xl font-semibold tabular-nums" style=${{ opacity: st.counts[s] ? 1 : 0.4 }}><${Count} v=${st.counts[s]} /></div>
+                <div className="sevbar"><i style=${{ width: (st.total ? Math.max(st.counts[s] ? 6 : 0, Math.round((st.counts[s] / st.total) * 100)) : 0) + '%' }}></i></div>
               </button>`)}
           </div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            ${tile(t('dash.total'), st.total)}
-            ${tile(t('dash.files'), st.files)}
-            ${tile(t('dash.lines'), st.lines.toLocaleString())}
-            ${tile(t('dash.time'), st.ms + ' ms')}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm t-mut">${t('export.title')}</span>
-            <button type="button" className="btn" onClick=${() => exportReport('json')}><${Icon} n="json" size=${16} />${t('export.json')}</button>
-            <button type="button" className="btn" onClick=${() => exportReport('html')}><${Icon} n="download" size=${16} />${t('export.html')}</button>
-            <button type="button" className="btn" onClick=${() => exportReport('md')}><${Icon} n="text" size=${16} />${t('export.md')}</button>
+          <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t bd-line pt-3 text-sm">
+            <div className="flex flex-wrap gap-x-5 gap-y-1">
+              ${stat(t('dash.total'), st.total)}${stat(t('dash.files'), st.files)}${stat(t('dash.lines'), st.lines.toLocaleString())}${stat(t('dash.time'), st.ms + ' ms')}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm t-mut">${t('export.title')}</span>
+              <button type="button" className="btn" onClick=${() => exportReport('json')}><${Icon} n="json" size=${16} />${t('export.json')}</button>
+              <button type="button" className="btn" onClick=${() => exportReport('html')}><${Icon} n="download" size=${16} />${t('export.html')}</button>
+              <button type="button" className="btn" onClick=${() => exportReport('md')}><${Icon} n="text" size=${16} />${t('export.md')}</button>
+            </div>
           </div>
         </div>
       </section>
 
-      <section className="grid gap-3">
+      <section className="grid min-w-0 gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-0 flex-1 basis-56">
             <${Icon} n="search" size=${16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 t-mut" />
@@ -270,19 +282,39 @@ function Findings({ t, lang, result, filesByName, exportReport }) {
         ${result.findings.length === 0 && html`<div className="card p-6 text-center">${t('findings.clean')}</div>`}
         ${result.findings.length > 0 && filtered.length === 0 && html`<div className="card p-6 text-center t-mut">${t('findings.none')}</div>`}
 
-        <div className="grid gap-2">
-          ${filtered.slice(0, limit).map((f) => html`
-            <${FindingCard} key=${f.id} f=${f} open=${openId === f.id} onToggle=${() => setOpenId(openId === f.id ? null : f.id)}
-              content=${(filesByName.get(f.file) || { content: f.snippet }).content} lang=${lang} t=${t} />`)}
-        </div>
-        ${filtered.length > limit && html`<button type="button" className="btn mx-auto" onClick=${() => setLimit(limit + 40)}>${t('findings.more')}</button>`}
+        ${filtered.length > 0 && html`
+          <div className="split-md">
+            <div className="card list-pane min-w-0">
+              ${filtered.slice(0, limit).map((f, idx) => {
+                const on = selected && selected.id === f.id;
+                const txt = ruleText(f.ruleId, lang);
+                return html`
+                  <div key=${f.id} className="rise" style=${{ '--i': Math.min(idx, 14) }}>
+                    <button type="button" onClick=${() => setOpenId(on ? null : f.id)} aria-expanded=${on} className=${'frow' + (on ? ' is-on' : '')}>
+                      <span className="mt-0.5 shrink-0"><${SevChip} sev=${f.sev} t=${t} /></span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-medium leading-snug">${txt.title}</span>
+                        <span dir="ltr" className="code mt-0.5 block truncate text-start text-xs t-mut">${f.kind === 'net' ? f.file : f.file + ':' + f.line}</span>
+                      </span>
+                    </button>
+                    ${on && html`<div className="inline-detail fade border-b bd-line p-3 sm:p-4"><${Detail} f=${f} content=${contentOf(f)} lang=${lang} t=${t} /></div>`}
+                  </div>`;
+              })}
+              ${filtered.length > limit && html`<div className="p-3 text-center"><button type="button" className="btn" onClick=${() => setLimit(limit + 40)}>${t('findings.more')}</button></div>`}
+            </div>
+            <aside className="card detail-pane p-5" aria-live="polite">
+              ${selected
+                ? html`<div key=${selected.id} className="fade"><${Detail} f=${selected} content=${contentOf(selected)} lang=${lang} t=${t} /></div>`
+                : html`<p className="py-10 text-center t-mut">${t('findings.title')}</p>`}
+            </aside>
+          </div>`}
       </section>
     </div>`;
 }
 
 function Rules({ t, lang }) {
   return html`
-    <div className="grid gap-6">
+    <div className="stack">
       <div>
         <h2 className="text-xl font-semibold">${t('rules.title')}</h2>
         <p className="text-sm t-mut">${t('rules.sub', { n: ALL_RULES.length })}</p>
@@ -383,8 +415,8 @@ function LegalModal({ t, accepted, onAccept, onClose }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [accepted]);
   return html`
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 sm:items-center" role="presentation">
-      <div role="dialog" aria-modal="true" aria-labelledby="legal-title" className="card max-h-[92vh] w-full max-w-xl overflow-y-auto p-5 sm:p-6" style=${{ borderColor: 'var(--fg)' }}>
+    <div className="anim-fade fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 sm:items-center" role="presentation" style=${{ backdropFilter: 'blur(4px)' }}>
+      <div role="dialog" aria-modal="true" aria-labelledby="legal-title" className="card anim-pop max-h-[92vh] w-full max-w-xl overflow-y-auto p-5 sm:p-6" style=${{ borderColor: 'var(--fg)' }}>
         <div className="mb-3 flex items-center gap-3">
           <span className="grid h-10 w-10 place-items-center rounded-md" style=${{ background: 'var(--fg)', color: 'var(--bg)' }}><${Icon} n="scale" size=${22} /></span>
           <h2 id="legal-title" className="text-lg font-semibold">${t('legal.title')}</h2>
@@ -411,8 +443,8 @@ function ReportModal({ t, data, onClose }) {
     catch (e) { if (taRef.current) { taRef.current.focus(); taRef.current.select(); } }
   };
   return html`
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 p-3 sm:items-center">
-      <div role="dialog" aria-modal="true" aria-label=${t('report.title')} className="card flex max-h-[90vh] w-full max-w-3xl flex-col gap-3 p-4" style=${{ borderColor: 'var(--fg)' }}>
+    <div className="anim-fade fixed inset-0 z-40 flex items-end justify-center bg-black/70 p-3 sm:items-center">
+      <div role="dialog" aria-modal="true" aria-label=${t('report.title')} className="card anim-pop flex max-h-[90vh] w-full max-w-3xl flex-col gap-3 p-4" style=${{ borderColor: 'var(--fg)' }}>
         <div className="flex items-center justify-between gap-2">
           <h2 className="min-w-0 truncate font-semibold">${t('report.title')} · <span className="code text-sm t-mut" dir="ltr">${data.name}</span></h2>
           <button type="button" className="btn-ghost p-1.5" onClick=${onClose} aria-label=${t('legal.close')}><${Icon} n="x" /></button>
@@ -428,7 +460,7 @@ function StepRow({ id, state, t }) {
   const icon = s === 'running' ? 'loader' : s === 'ok' ? 'checkc' : s === 'failed' ? 'xc' : 'circle';
   const label = s === 'failed' ? t('err.' + (state.code || 'network')) : t('step.' + s);
   return html`
-    <li className="flex items-start gap-3 rounded-md border bd-line p-3">
+    <li className=${'flex items-start gap-3 rounded-md border bd-line p-3 ' + (s === 'running' ? 'pulse-row' : '')}>
       <${Icon} n=${icon} size=${20} className=${'mt-0.5 ' + (s === 'running' ? 'animate-spin' : '') + (s === 'pending' ? ' t-mut' : '')} />
       <div className="min-w-0">
         <div className="font-medium">${t('step.' + id)}</div>
@@ -598,10 +630,17 @@ function App() {
 
   return html`
     <div className="min-h-full">
+      <div className="legal-strip gutter" role="note">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-[13px]">
+            <${Icon} n="alert" size=${15} />
+            <span className="min-w-0 flex-1 basis-64">${t('banner.text')}</span>
+            <button type="button" className="font-medium underline underline-offset-2" onClick=${() => setLegalOpen(true)}>${t('banner.more')}</button>
+          </div>
+        </div>
       <header className="app-header sticky z-20 border-b bd-line" style=${{ top: 'env(safe-area-inset-top, 0px)' }}>
         <div className="gutter mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 py-2.5">
           <div className="flex items-center gap-2.5">
-            <span className="grid h-9 w-9 place-items-center rounded-md" style=${{ background: 'var(--fg)', color: 'var(--bg)' }}><${Icon} n="shield" size=${22} /></span>
+            <span className="logo grid h-9 w-9 place-items-center rounded-lg" style=${{ background: 'var(--fg)', color: 'var(--bg)' }}><${Icon} n="shield" size=${22} /></span>
             <div className="leading-tight">
               <div className="text-[17px] font-semibold tracking-tight">Sentinel SAST</div>
               <div className="hidden text-xs t-mut md:block">${t('brand.tag')}</div>
@@ -628,16 +667,9 @@ function App() {
             </button>
           </div>
         </div>
-        <div className="legal-strip gutter" role="note">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-[13px]">
-            <${Icon} n="alert" size=${15} />
-            <span className="min-w-0 flex-1 basis-64">${t('banner.text')}</span>
-            <button type="button" className="font-medium underline underline-offset-2" onClick=${() => setLegalOpen(true)}>${t('banner.more')}</button>
-          </div>
-        </div>
       </header>
 
-      <main className="gutter mx-auto max-w-6xl py-6">
+      <main key=${tab + ':' + mode} className="gutter view mx-auto min-w-0 max-w-6xl py-6">
         ${tab === 'scan' && html`
           <div className="mb-5">
             <div className="seg" role="group" aria-label="Mode">
@@ -647,10 +679,11 @@ function App() {
           </div>`}
 
         ${tab === 'scan' && mode === 'local' && html`
-          <div className="grid gap-5 lg:grid-cols-[1.15fr_1fr]">
-            <div className="grid min-w-0 content-start gap-5">
+          <div className="split">
+            <div className="stack min-w-0 content-start">
               <div onDragOver=${(e) => { e.preventDefault(); setDrag(true); }} onDragLeave=${() => setDrag(false)} onDrop=${onDrop}
-                className=${'dropzone grid place-items-center gap-3 rounded-lg border-2 border-dashed p-8 text-center transition-colors ' + (drag ? 'dropzone-on' : '')}>
+                className=${'dropzone relative grid place-items-center gap-3 overflow-hidden rounded-xl border-2 border-dashed p-10 text-center ' + (drag ? 'dropzone-on' : '')}>
+                <span className="scanline" aria-hidden="true"></span>
                 <span className="grid h-12 w-12 place-items-center rounded-full border bd-line"><${Icon} n="upload" size=${24} /></span>
                 <div>
                   <div className="text-lg font-semibold">${t('drop.title')}</div>
@@ -710,7 +743,7 @@ function App() {
           </div>`}
 
         ${tab === 'scan' && mode === 'url' && html`
-          <div className="grid gap-5 lg:grid-cols-[1.15fr_1fr]">
+          <div className="split">
             <form className="card grid min-w-0 content-start gap-4 p-5" onSubmit=${(e) => { e.preventDefault(); if (canRunUrl) runUrl(); }}>
               <div>
                 <h2 className="text-lg font-semibold">${t('url.title')}</h2>
